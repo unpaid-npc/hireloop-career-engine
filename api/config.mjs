@@ -94,6 +94,19 @@ export function loadConfig(env = process.env) {
 export const config = loadConfig();
 
 /**
+ * Return `true` only when `geminiApiKey` is a non-empty string that does not
+ * start with a `replace_with_` placeholder prefix (case-insensitive).
+ *
+ * @param {{ geminiApiKey?: unknown }} [runtimeConfig]
+ * @returns {boolean}
+ */
+export function isGeminiConfigured(runtimeConfig = config) {
+  const key = typeof runtimeConfig?.geminiApiKey === 'string' ? runtimeConfig.geminiApiKey.trim() : '';
+  if (!key) return false;
+  return !key.toLowerCase().startsWith('replace_with_');
+}
+
+/**
  * Clamp a caller-requested timeout into the endpoint's allowed budget.
  *
  * @param {unknown} requested

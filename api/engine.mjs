@@ -59,6 +59,7 @@ import {
   buildSafeChildEnv,
   CODE_ROOT,
   config,
+  isGeminiConfigured,
   PACKAGE_DEPENDENCIES,
   redactSecrets,
   resolveTimeoutMs,
@@ -434,6 +435,7 @@ export async function checkHealth({ probe = 'fast', requestId, capacity }) {
       request_id: requestId,
       timestamp: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
+      gemini_configured: isGeminiConfigured(config),
       checks,
       capacity,
     },
@@ -1261,7 +1263,7 @@ function resolveEffectiveLlmConfig(requestLlmConfig) {
   }
 
   // Fallback to server-configured GEMINI_API_KEY when present.
-  if (config.geminiApiKey && config.geminiApiKey !== 'replace_with_local_key') {
+  if (isGeminiConfigured(config)) {
     return {
       provider: 'gemini',
       api_key: config.geminiApiKey,

@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { setTimeout } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { readdir } from 'node:fs/promises';
+import { isGeminiConfigured } from '../config.mjs';
 
 const TEST_PORT = 8099;
 const TEST_HOST = '127.0.0.1';
@@ -139,7 +140,29 @@ describe('Internal API Contract Tests', () => {
       assert.equal(response.status, 200, 'Should return HTTP 200');
       const body = await response.json();
       assert.equal(body.status, 'ok', 'Status should be "ok"');
+      assert.equal(typeof body.gemini_configured, 'boolean', 'gemini_configured should be a boolean');
       assert.equal(body.checks?.playwright_chromium?.ok, true, 'Playwright Chromium check should pass');
+
+      const serialized = JSON.stringify(body);
+      assert.equal('geminiApiKey' in body, false, 'Must not expose geminiApiKey field');
+      assert.equal('gemini_api_key' in body, false, 'Must not expose gemini_api_key field');
+      const rawGeminiKey = (process.env.GEMINI_API_KEY || '').trim();
+      if (rawGeminiKey) {
+        assert.equal(serialized.includes(rawGeminiKey), false, 'Health response must never expose GEMINI_API_KEY');
+      }
+    });
+  });
+
+  describe('isGeminiConfigured()', () => {
+    test('returns false for empty strings and replace_with_* placeholders, true for non-placeholder key', () => {
+      assert.equal(isGeminiConfigured({ geminiApiKey: '' }), false);
+      assert.equal(isGeminiConfigured({ geminiApiKey: '   ' }), false);
+      assert.equal(isGeminiConfigured({}), false);
+      assert.equal(isGeminiConfigured({ geminiApiKey: 'replace_with_local_key' }), false);
+      assert.equal(isGeminiConfigured({ geminiApiKey: 'replace_with_your_gemini_key' }), false);
+      assert.equal(isGeminiConfigured({ geminiApiKey: 'REPLACE_WITH_API_KEY' }), false);
+      assert.equal(isGeminiConfigured({ geminiApiKey: 'Replace_With_Custom' }), false);
+      assert.equal(isGeminiConfigured({ geminiApiKey: 'AIzaSyTestNonPlaceholderKey12345' }), true);
     });
   });
 

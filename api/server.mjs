@@ -19,7 +19,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { isMainModule } from '../lib/is-main-module.mjs';
-import { config, loadConfig, redactSecrets } from './config.mjs';
+import { config, isGeminiConfigured, loadConfig, redactSecrets } from './config.mjs';
 import {
   ApiError,
   checkHealth,
@@ -380,7 +380,7 @@ async function startMain() {
       port: runtimeConfig.port,
       version: runtimeConfig.serviceVersion,
       auth_configured: Boolean(runtimeConfig.internalApiKey),
-      gemini_configured: Boolean(runtimeConfig.geminiApiKey && runtimeConfig.geminiApiKey !== 'replace_with_local_key'),
+      gemini_configured: isGeminiConfigured(runtimeConfig),
     });
   });
 }

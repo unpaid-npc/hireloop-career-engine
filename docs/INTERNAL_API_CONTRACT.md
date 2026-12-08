@@ -47,6 +47,7 @@ Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a f
   "request_id": "a7f3c910-6f2d-4c8a-9b1e-1d82c1f35012",
   "timestamp": "2026-12-06T12:00:00.000Z",
   "uptime_seconds": 1842,
+  "gemini_configured": true,
   "checks": {
     "node": {
       "ok": true,
@@ -88,7 +89,7 @@ Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a f
 ```
 
 - Returns `503` with `"status": "degraded"` whenever any check in `checks` has `"ok": false`.
-- **Planned health field (Optimization #1):** Surface `gemini_configured: true | false` in `/internal/health` (mirroring the startup log check) so the gateway can verify live Gemini tailoring readiness without probing an LLM call.
+- `gemini_configured` *(boolean)*: Top-level readiness flag indicating whether `GEMINI_API_KEY` is configured with a non-empty, non-placeholder value (never exposes the key value). A `false` value does not degrade `/internal/health` (the endpoint still returns `200 OK` when all `checks` pass).
 
 ---
 
