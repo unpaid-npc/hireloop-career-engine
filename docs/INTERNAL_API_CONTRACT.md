@@ -35,7 +35,7 @@ Security invariants:
 
 ## 3. `GET /internal/health`
 
-Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a fresh headless Playwright Chromium context). Invalid values return `400 VALIDATION_ERROR`.
+Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a fresh headless Playwright Chromium context). Invalid values return `400 VALIDATION_ERROR`; non-`GET` methods return `405 METHOD_NOT_ALLOWED`.
 
 ### `200 OK` (Healthy) / `503 Service Unavailable` (Degraded)
 
@@ -95,16 +95,16 @@ Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a f
 ## 4. `POST /internal/jobs/scan`
 
 - **Key Request Fields:**
-  - `portals_config` *(required object)*: `tracked_companies[]`, `job_boards[]`, `title_filter`, `location_filter`, `skip_tiers`, `max_posting_age_days`, `trust_filter`, `scan_history`. At least one enabled company or board is required (`400 VALIDATION_ERROR`).
+  - `portals_config` *(required object)*: `tracked_companies[]`, `job_boards[]`, `title_filter`, `location_filter`, `skip_tiers`, `max_posting_age_days`, `trust_filter`, `scan_history`. At least one enabled company or board is required (`400 VALIDATION_ERROR`). External URLs are checked against SSRF blocklists (`400 INVALID_URL` / `400 SSRF_BLOCKED`).
   - `prior_scan_history` *(optional array)*: Prior seen postings from `hireloop-ai` DB for stateless deduplication and repost clustering.
   - `blacklist` *(optional array)*: Entries with `scope: "company" | "domain"`.
   - `candidate_profile` *(optional object)*: Experience and location context.
-  - `options` *(optional object)*: `since_days`, `posted_after`, `posted_before`, `verify_liveness`, `run_repost_detector`, `repost_window_days` (`1..365`, default `90`), `concurrency` (`1..20`), `timeout_ms`.
+  - `options` *(optional object)*: `company`, `since_days`, `posted_after`, `posted_before`, `verify_liveness`, `rediscover_404`, `throttle_ms`, `include_blacklisted`, `run_repost_detector`, `repost_window_days` (`1..365`, default `90`), `repost_min_span_days` (`1..90`, default `1`), `concurrency` (`1..20`, default `10`), `host_concurrency` (`1..20`, default `10`), `timeout_ms`.
 - **Key Response Fields (`200 OK`):**
   - `receipt_version`, `request_id`, `scanned_at`, `partial_failure`, `summary`, `jobs[]`, `repost_clusters[]`, `cross_listings[]`, `portal_health[]`, `partial_boards[]`, `errors[]`, `duration_ms`.
 - **Partial vs. Total Failure:**
   - Partial target failure returns `200 OK` with `partial_failure: true` and `errors[]` populated.
-  - Total target failure returns `502 ALL_SCAN_TARGETS_FAILED`.
+  - Total target failure (or missing JSON receipt) returns `502 ALL_SCAN_TARGETS_FAILED`.
 
 ---
 
@@ -137,7 +137,7 @@ Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a f
 
 ## 7. Canonical Error Envelope & Honesty Guard Codes
 
-All `4xx` and `5xx` responses (except `503` on `/internal/health`) use this envelope:
+All `4xx` and `5xx` error responses (note: `GET /internal/health` returns the health payload with `"status": "degraded"` on `503`) use this envelope:
 
 ```json
 {
@@ -167,7 +167,7 @@ All `4xx` and `5xx` responses (except `503` on `/internal/health`) use this enve
 | `EXPERIENCE_ORDER_VIOLATION` | Work experience chronology was reordered when `allow_nonchronological` is `false`. |
 | `SECTION_ORDER_VIOLATION` | CV section order violated the configured template/profile order when `allow_reorder` is `false`. |
 | `VOICE_CHECK_BLOCKED` | Tailored CV triggered blocked voice/AI-tell checks. |
-| `INVALID_CV_PAYLOAD` | `tailored_payload` failed `lib/cv-payload-schema.mjs` schema validation. |
+| `INVALID_CV_PAYLOAD` | `tailored_payload` failed `lib/cv-payload-schema.mjs` schema validation or `build-cv-html.mjs` failed. |
 | `PAGE_BUDGET_EXCEEDED` | Rendered PDF exceeded `render_options.max_pages` while `strict_pages: true`. |
 
 ### Standard Transport & Runtime Error Codes
@@ -182,5 +182,5 @@ All `4xx` and `5xx` responses (except `503` on `/internal/health`) use this enve
 | `429 Too Many Requests` | `UPSTREAM_RATE_LIMITED` (`retryable: true`) |
 | `500 Internal Server Error` | `INTERNAL_ERROR` |
 | `502 Bad Gateway` | `UPSTREAM_LLM_ERROR`, `UPSTREAM_LLM_TRUNCATED`, `ALL_SCAN_TARGETS_FAILED`, `JD_FETCH_FAILED` |
-| `503 Service Unavailable` | `CHROMIUM_UNAVAILABLE`, `SERVICE_OVERLOADED`, `HEALTH_DEGRADED` (`retryable: true`) |
+| `503 Service Unavailable` | `CHROMIUM_UNAVAILABLE`, `SERVICE_OVERLOADED` (`retryable: true`) |
 | `504 Gateway Timeout` | `REQUEST_TIMEOUT` (`retryable: true`) |
