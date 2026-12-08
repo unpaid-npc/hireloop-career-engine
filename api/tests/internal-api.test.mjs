@@ -78,6 +78,7 @@ async function startTestServer() {
   env.PORT = String(TEST_PORT);
   env.HOST = TEST_HOST;
   env.INTERNAL_API_KEY = TEST_API_KEY;
+  env.GEMINI_API_KEY = 'replace_with_local_key';
 
   serverProcess = spawn('node', ['api/server.mjs'], {
     env,
@@ -284,6 +285,53 @@ describe('Internal API Contract Tests', () => {
         Array.isArray(body.error.details?.invented) && body.error.details.invented.length > 0,
         'details.invented should list the fabricated metric'
       );
+    });
+  });
+
+  describe('POST /internal/jobs/evaluate', () => {
+    test('returns all required contract keys and clean plain-text verdict_lead without raw ** markers', async () => {
+      const response = await fetch(`${BASE_URL}/internal/jobs/evaluate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Internal-Api-Key': TEST_API_KEY,
+          'X-Request-Id': 'test-eval-contract-1',
+        },
+        body: JSON.stringify({
+          job: {
+            role_hint: 'Senior Backend Engineer',
+            company_hint: 'FinTech Corp',
+            jd_text: 'We are seeking a Senior Backend Engineer with strong Node.js, TypeScript, AWS, Docker, and PostgreSQL experience to build scalable microservices.',
+          },
+          candidate: {
+            cv_markdown: AARAV_CV_MARKDOWN,
+          },
+        }),
+      });
+
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      const requiredKeys = [
+        'status',
+        'score',
+        'score_band',
+        'final_decision',
+        'ethical_advisory',
+        'verdict_lead',
+        'machine_summary',
+        'blocks',
+        'keywords_extracted',
+        'keyword_coverage',
+        'report_markdown',
+        'token_usage',
+      ];
+      for (const key of requiredKeys) {
+        assert.ok(key in body, `Response must contain required key "${key}"`);
+      }
+      assert.equal(body.status, 'evaluated');
+      assert.equal(typeof body.verdict_lead, 'string');
+      assert.ok(body.verdict_lead.length > 0, 'verdict_lead should be non-empty');
+      assert.equal(body.verdict_lead.includes('**'), false, 'verdict_lead must not contain raw ** markdown asterisks');
     });
   });
 
