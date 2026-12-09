@@ -1524,7 +1524,7 @@ export async function runJobEvaluation(payload, { requestId }) {
           'JD fetch',
         );
         if (!fetched || !fetched.ok) {
-          throw new ApiError(502, 'JD_FETCH_FAILED', fetched?.message || 'Could not retrieve JD text from URL.');
+          throw new ApiError(502, 'JD_FETCH_FAILED', 'Could not read the job description automatically from this company URL. Open the posting, copy the job description text, and paste it directly.');
         }
         rawJd = fetched.text;
       }
