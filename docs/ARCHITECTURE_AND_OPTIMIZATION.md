@@ -11,8 +11,8 @@ For the exact HTTP routes, headers, and error codes, see [`INTERNAL_API_CONTRACT
 | Path | Responsibility |
 |---|---|
 | `api/server.mjs` | HTTP/1.1 server (`127.0.0.1:8001`), constant-time `X-Internal-Api-Key` verification, `max_in_flight` concurrency cap, `10 MiB` JSON body cap, structured JSON logging, and graceful shutdown. |
-| `api/config.mjs` | Loads `.env` from `CODE_ROOT` only, parses timeout budgets, provides `redactSecrets()`, and constructs `buildSafeChildEnv()` for isolated child script execution. |
-| `api/engine.mjs` | Stateless request handlers (`checkHealth`, `runJobScan`, `runJobEvaluation`, `runResumeTailor`), SSRF URL validation, Playwright Chromium health probe, and `ApiError` mapping. |
+| `api/config.mjs` | Loads `.env` from `CODE_ROOT` only, defaults `GEMINI_MODEL` to `gemini-3.5-flash-lite`, parses timeout budgets, provides `redactSecrets()`, and constructs `buildSafeChildEnv()` for isolated child script execution. |
+| `api/engine.mjs` | Stateless request handlers (`checkHealth`, `runJobScan`, `runJobEvaluation`, `runResumeTailor`), bounded 2-retry `429` jittered backoff + evaluation heuristic fallback, SSRF URL validation, Playwright Chromium health probe, and `ApiError` mapping. |
 | `api/workspace.mjs` | Ephemeral workspace manager (`withTempWorkspace`, `sweepOrphanWorkspaces`, `cleanupActiveWorkspaces`). |
 | `api/tests/` | Automated `node:test` integration/contract suite (`internal-api.test.mjs`). |
 | `scan.mjs` & `providers/` | Zero-token ATS & job-board discovery adapters (`providers/_ip-guard.mjs` enforces SSRF IP blocking). |
@@ -26,7 +26,7 @@ For the exact HTTP routes, headers, and error codes, see [`INTERNAL_API_CONTRACT
 
 1. Every `scan`, `evaluate`, and `tailor` request allocates an isolated directory `hl-cops-<uuid>` under `TEMP_WORKSPACE_ROOT` (defaulting to `os.tmpdir()`) with `0o700` permissions on POSIX.
 2. Request-scoped inputs (`cv.md`, `config/profile.yml`, `config/cv-facts.json`, `portals.yml`, `data/scan-history.tsv`, `data/blacklist.md`, `modes/_profile.md`, `modes/_custom.md`) are materialized inside that directory.
-3. Child processes receive `buildSafeChildEnv(tempDir)` with `CAREER_OPS_DATA_DIR=tempDir`, `CAREER_OPS_ROOT=tempDir`, and `CAREER_OPS_HTTP_CACHE=0`, and **never** inherit parent `INTERNAL_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY`.
+3. Child processes receive `buildSafeChildEnv(tempDir)` with `CAREER_OPS_DATA_DIR=tempDir`, `CAREER_OPS_ROOT=tempDir`, and `CAREER_OPS_HTTP_CACHE=0`, and **never** inherit parent `INTERNAL_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY`. During `runJobScan()`, `scan.mjs --json` also writes an ephemeral `data/scan-offers.json` sidecar inside `tempDir` so `workplace_type`, `salary`, `description` (`<= 400` chars), and `posted_at` are hydrated before cleanup while keeping `scan-history.tsv` unchanged.
 4. `withTempWorkspace()` deletes `tempDir` recursively in `finally` on both success and failure.
 5. `api/server.mjs` runs `sweepOrphanWorkspaces()` on startup and on a periodic interval (`ORPHAN_SWEEP_INTERVAL_MS`) to clean up directories left by hard crashes (`SIGKILL`/OOM), and `cleanupActiveWorkspaces()` on `SIGTERM`/`SIGINT`.
 

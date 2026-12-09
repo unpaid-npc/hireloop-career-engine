@@ -103,6 +103,7 @@ Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a f
   - `options` *(optional object)*: `company`, `since_days`, `posted_after`, `posted_before`, `verify_liveness`, `rediscover_404`, `throttle_ms`, `include_blacklisted`, `run_repost_detector`, `repost_window_days` (`1..365`, default `90`), `repost_min_span_days` (`1..90`, default `1`), `concurrency` (`1..20`, default `10`), `host_concurrency` (`1..20`, default `10`), `timeout_ms`.
 - **Key Response Fields (`200 OK`):**
   - `receipt_version`, `request_id`, `scanned_at`, `partial_failure`, `summary`, `jobs[]`, `repost_clusters[]`, `cross_listings[]`, `portal_health[]`, `partial_boards[]`, `errors[]`, `duration_ms`.
+  - Each `jobs[]` item includes `workplace_type` (`"remote" | "hybrid" | "onsite" | null`), `salary` (formatted annualized range string such as `"2800000-4200000 INR"`, or `null`), `description` (plain-text excerpt `<= 400` chars, or `null`), and `posted_at` (`"YYYY-MM-DD" | null`), hydrated from an ephemeral `scan-offers.json` sidecar inside `tempDir` before cleanup.
 - **Partial vs. Total Failure:**
   - Partial target failure returns `200 OK` with `partial_failure: true` and `errors[]` populated.
   - Total target failure (or missing JSON receipt) returns `502 ALL_SCAN_TARGETS_FAILED`.
@@ -114,8 +115,11 @@ Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a f
 - **Key Request Fields:**
   - `job` *(required object)*: At least one of `job.url` (checked against SSRF blocklist) or `job.jd_text` is required.
   - `candidate` *(required object)*: `cv_markdown` *(required non-empty string, else `400 MISSING_SOURCE_CV`)*, `profile`, `blacklist`, optional `article_digest_markdown` / `profile_mode_markdown` / `custom_rules_markdown`.
-  - `llm_config` *(optional object)*: `provider` (`"openai_compatible" | "gemini" | "ollama"`), `base_url` (remote non-loopback must use `https://`), `model`, `api_key`, `max_tokens`, `redact_pii`.
+  - `llm_config` *(optional object)*: `provider` (`"openai_compatible" | "gemini" | "ollama"`), `base_url` (remote non-loopback must use `https://`), `model` (server Gemini fallback defaults to `"gemini-3.5-flash-lite"`), `api_key`, `max_tokens`, `redact_pii`.
   - `options` *(optional object)*: `check_liveness`, `run_posting_guard` (default `true`), `force_evaluate_on_gate` (default `false`), `include_block_h_threshold` (default `4.5`), `timeout_ms`.
+- **Rate-Limit Resilience (`429`):**
+  - Upstream `429 UPSTREAM_RATE_LIMITED` responses are retried up to `2` times with jittered exponential backoff (`~1.5 s` then `~3.5 s`) strictly within the remaining `timeout_ms` budget.
+  - If rate-limiting persists on `/internal/jobs/evaluate`, the engine degrades gracefully (`200 OK`) to the deterministic heuristic evaluator, tagging `token_usage.provider = "heuristic-rate-limit-fallback"` and appending `[Fast heuristic fallback — Gemini rate-limited]` to `verdict_lead`.
 - **Key Response Fields (`200 OK`):**
   - `status`: `"evaluated"` | `"dead_posting"` | `"needs_confirmation"`.
   - `gate_result`, `posting_guard`, `score` (1–5), `score_band`, `final_decision`, `ethical_advisory`, `verdict_lead`, `machine_summary`, `blocks` (`a_role_summary` .. `h_draft_answers`), `keywords_extracted`, `keyword_coverage`, `archived_jd_text`, `report_markdown`, `token_usage`, `duration_ms`.
@@ -131,6 +135,7 @@ Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a f
 - **Non-Negotiable Safety Contract:**
   - `skip_fact_check` is **permanently prohibited** and rejected with `400 VALIDATION_ERROR`.
   - `verify-cv-facts.mjs` always runs **before** Playwright Chromium PDF rendering. If verification fails, zero PDF bytes are produced.
+  - In `"tailor_and_render"` mode, transient upstream `429` errors use the same bounded 2-retry jittered backoff (`~1.5 s`, `~3.5 s`), and return an explicit `429 UPSTREAM_RATE_LIMITED` (`retryable: true`) if synthesis remains rate-limited.
 - **Key Response Fields (`200 OK`):**
   - `request_id`, `pdf_base64`, `pdf_sha256`, `pdf_size_bytes`, `page_count`, `format_used`, `template_used`, `tailored_payload`, `tailored_html`, `fact_check`, `structure_check`, `ats_normalization`, `portal_field_warnings`, `token_usage`, `duration_ms`.
 
