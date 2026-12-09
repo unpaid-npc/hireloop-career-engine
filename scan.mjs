@@ -266,6 +266,43 @@ export function emitJsonReceipt(receipt, exitCode) {
   process.exitCode = exitCode;
 }
 
+const MAX_DESCRIPTION_EXCERPT_CHARS = 400;
+
+export function buildScanOfferSidecarRecord(offer) {
+  const url = offerPostingUrl(offer) || (typeof offer?.url === 'string' ? offer.url.trim() : '');
+  const workplaceType = normalizeWorkplaceType(offer?.workplaceType ?? offer?.workplace_type) ?? null;
+
+  let salary = null;
+  if (offer?.salary && typeof offer.salary === 'object') {
+    salary = formatCompensation(offer.salary) || null;
+  } else if (typeof offer?.salary === 'string' && offer.salary.trim()) {
+    salary = normalizeScanScalar(offer.salary) || null;
+  }
+
+  let descriptionExcerpt = null;
+  if (typeof offer?.description === 'string' && offer.description.trim()) {
+    const flat = offer.description.replace(/\s+/g, ' ').trim();
+    if (flat) {
+      descriptionExcerpt = flat.length <= MAX_DESCRIPTION_EXCERPT_CHARS
+        ? flat
+        : `${flat.slice(0, MAX_DESCRIPTION_EXCERPT_CHARS - 1).trimEnd()}…`;
+    }
+  }
+
+  let postedAt = postedAtIsoDate(offer?.postedAt) || null;
+  if (!postedAt && typeof offer?.postedAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(offer.postedAt.trim())) {
+    postedAt = offer.postedAt.trim().slice(0, 10);
+  }
+
+  return {
+    url,
+    workplace_type: workplaceType,
+    salary,
+    description_excerpt: descriptionExcerpt,
+    posted_at: postedAt,
+  };
+}
+
 // Provider loading + routing live in providers/_registry.mjs so the portal
 // health check (verify-portals.mjs) can reuse the exact same layer without
 // importing this module.
@@ -6747,6 +6784,12 @@ async function main() {
   console.log('→ Share results and get help: https://discord.gg/8pRpHETxa4');
 
   if (jsonMode) {
+    if (!dryRun && process.env.CAREER_OPS_WRITE_OFFERS_SIDECAR === '1') {
+      const sidecarDir = path.join(DATA_ROOT, 'data');
+      mkdirSync(sidecarDir, { recursive: true });
+      const sidecarRows = verifiedOffers.map(buildScanOfferSidecarRecord);
+      atomicWriteFile(path.join(sidecarDir, 'scan-offers.json'), `${JSON.stringify(sidecarRows)}\n`);
+    }
     const filtered = totalFilteredTitle + totalFilteredDeclaredField + totalFilteredTier + totalFilteredLocation
       + totalFilteredPostingAge + totalFilteredPostedDate + totalFilteredSalary + totalFilteredWorkplace
       + totalFilteredEmploymentType + totalFilteredContent + totalFilteredCountryEligibility + totalFilteredBlacklist

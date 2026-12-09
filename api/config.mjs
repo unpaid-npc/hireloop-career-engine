@@ -36,13 +36,14 @@ function parsePositiveInt(raw, fallback, { min = 1, max = Number.MAX_SAFE_INTEGE
 export const SERVICE_NAME = 'career-ops-engine';
 export const SERVICE_VERSION = pkg.version || '1.40.0';
 export const PACKAGE_DEPENDENCIES = pkg.dependencies || {};
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export function loadConfig(env = process.env) {
   const host = String(env.HOST || '127.0.0.1').trim() || '127.0.0.1';
   const port = parsePositiveInt(env.PORT, 8001, { min: 1, max: 65535 });
   const internalApiKey = String(env.INTERNAL_API_KEY || '').trim();
   const geminiApiKey = String(env.GEMINI_API_KEY || '').trim();
-  const geminiModel = String(env.GEMINI_MODEL || 'gemini-3.6-flash').trim() || 'gemini-3.6-flash';
+  const geminiModel = String(env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
   const openaiApiKey = String(env.OPENAI_API_KEY || '').trim();
   const openaiBaseUrl = String(env.OPENAI_BASE_URL || '').trim();
   const openaiModel = String(env.OPENAI_MODEL || 'gpt-4o-mini').trim() || 'gpt-4o-mini';

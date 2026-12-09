@@ -636,6 +636,7 @@ export async function runJobScan(payload, { requestId }) {
       const childEnv = buildSafeChildEnv(tempDir, {
         CAREER_OPS_SCAN_CONCURRENCY: String(options.concurrency),
         CAREER_OPS_SCAN_HOST_CONCURRENCY: String(options.host_concurrency),
+        CAREER_OPS_WRITE_OFFERS_SIDECAR: '1',
       });
 
       const res = await runNodeScript(join(CODE_ROOT, 'scan.mjs'), args, {
@@ -658,14 +659,36 @@ export async function runJobScan(payload, { requestId }) {
         });
       }
 
-      // Read workspace TSV outputs before `finally` deletes tempDir.
+      // Read workspace TSV and ephemeral sidecar outputs before `finally` deletes tempDir.
       const historyFile = join(paths.dataDir, 'scan-history.tsv');
       const healthFile = join(paths.dataDir, 'portal-health.tsv');
       const runsFile = join(paths.dataDir, 'scan-runs.tsv');
+      const offersSidecarFile = join(paths.dataDir, 'scan-offers.json');
 
       const historyText = existsSync(historyFile) ? await readFile(historyFile, 'utf-8') : '';
       const healthText = existsSync(healthFile) ? await readFile(healthFile, 'utf-8') : '';
       const runsText = existsSync(runsFile) ? await readFile(runsFile, 'utf-8') : '';
+      const offersSidecarText = existsSync(offersSidecarFile) ? await readFile(offersSidecarFile, 'utf-8') : '';
+
+      const sidecarByUrl = new Map();
+      if (offersSidecarText.trim()) {
+        try {
+          const parsedSidecar = JSON.parse(offersSidecarText);
+          if (Array.isArray(parsedSidecar)) {
+            for (const item of parsedSidecar) {
+              if (!isPlainObject(item) || typeof item.url !== 'string' || !item.url.trim()) continue;
+              const rawItemUrl = item.url.trim();
+              sidecarByUrl.set(rawItemUrl, item);
+              const canonKey = canonicalJobKey(rawItemUrl);
+              if (canonKey && !sidecarByUrl.has(canonKey)) {
+                sidecarByUrl.set(canonKey, item);
+              }
+            }
+          }
+        } catch {
+          // Best-effort enrichment: fall back cleanly to scan-history.tsv fields.
+        }
+      }
 
       const allHistoryRows = parsedScanHistory(historyText);
       const addedUrlSet = new Set(Array.isArray(receipt.added_urls) ? receipt.added_urls : []);
@@ -680,21 +703,34 @@ export async function runJobScan(payload, { requestId }) {
 
       const jobs = (Array.isArray(receipt.added_urls) ? receipt.added_urls : []).map((url) => {
         const row = newOffersByUrl.get(url) || {};
+        const canonicalKey = canonicalJobKey(url) || url;
+        const sidecar = sidecarByUrl.get(url) || sidecarByUrl.get(canonicalKey) || null;
         const parsedTrust = row.trust_score !== '' && row.trust_score !== undefined ? Number(row.trust_score) : 100;
         const trustScore = Number.isFinite(parsedTrust) ? parsedTrust : 100;
         const trustFlags = row.trust_flags ? String(row.trust_flags).split(',').map((s) => s.trim()).filter(Boolean) : [];
+        const workplaceType = typeof sidecar?.workplace_type === 'string' && sidecar.workplace_type.trim()
+          ? sidecar.workplace_type.trim()
+          : null;
+        const salary = typeof sidecar?.salary === 'string' && sidecar.salary.trim()
+          ? sidecar.salary.trim()
+          : (isPlainObject(sidecar?.salary) ? sidecar.salary : null);
+        const description = typeof sidecar?.description_excerpt === 'string' && sidecar.description_excerpt.trim()
+          ? sidecar.description_excerpt.trim().slice(0, 400)
+          : null;
+        const postedAt = row.posted_at
+          || (typeof sidecar?.posted_at === 'string' && sidecar.posted_at.trim() ? sidecar.posted_at.trim() : null);
         return {
           url,
-          canonical_key: canonicalJobKey(url) || url,
+          canonical_key: canonicalKey,
           company: row.company || '',
           normalized_company: row.normalized_company || String(row.company || '').toLowerCase(),
           title: row.title || '',
           location: row.location || '',
-          workplace_type: null,
+          workplace_type: workplaceType,
           employment_type: row.employment_type || null,
-          posted_at: row.posted_at || null,
-          salary: null,
-          description: null,
+          posted_at: postedAt,
+          salary,
+          description,
           source_provider: row.portal || null,
           fingerprint: row.fingerprint || null,
           trust_score: trustScore,
@@ -1037,6 +1073,18 @@ function buildMachineSummary({
   };
 }
 
+export function applyRateLimitEvaluationFallback(fallbackOutcome, llmProvider = 'gemini') {
+  const rateLimitedLabel = llmProvider === 'gemini' ? 'Gemini' : 'Upstream LLM';
+  return {
+    ...fallbackOutcome,
+    verdictLead: `${fallbackOutcome.verdictLead} [Fast heuristic fallback — ${rateLimitedLabel} rate-limited]`,
+    tokenUsage: {
+      ...fallbackOutcome.tokenUsage,
+      provider: 'heuristic-rate-limit-fallback',
+    },
+  };
+}
+
 function buildDeterministicEvaluation({ job, candidate, cleanJd, prescoreResult, coverage, postingGuard }) {
   const company = job.company_hint || prescoreResult.company || 'Unknown';
   const role = job.role_hint || prescoreResult.title || 'Target Role';
@@ -1140,7 +1188,92 @@ function buildDeterministicEvaluation({ job, candidate, cleanJd, prescoreResult,
   };
 }
 
-async function callLlmText({ llmConfig, systemPrompt, userPrompt, timeoutMs, maxOutputTokens = 8192 }) {
+export const LLM_RATE_LIMIT_BASE_DELAYS_MS = Object.freeze([1_500, 3_500]);
+export const MIN_LLM_ATTEMPT_BUDGET_MS = 500;
+
+/**
+ * Compute jittered exponential backoff delay (~1.5s then ~3.5s, ±15% jitter)
+ * for transient 429 UPSTREAM_RATE_LIMITED retries.
+ *
+ * @param {number} attemptIndex - 0-based retry index (0 => ~1.5s, 1 => ~3.5s)
+ * @param {() => number} [randomFn]
+ * @returns {number}
+ */
+export function computeRateLimitDelayMs(attemptIndex, randomFn = Math.random) {
+  const idx = Math.max(0, Math.min(attemptIndex, LLM_RATE_LIMIT_BASE_DELAYS_MS.length - 1));
+  const baseMs = LLM_RATE_LIMIT_BASE_DELAYS_MS[idx];
+  const r = Number(randomFn());
+  const clampedRandom = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0.5;
+  const jitterFactor = 0.85 + clampedRandom * 0.3;
+  return Math.max(1, Math.round(baseMs * jitterFactor));
+}
+
+function defaultSleep(ms) {
+  return new Promise((resolvePromise) => {
+    const timer = setTimeout(resolvePromise, ms);
+    timer.unref?.();
+  });
+}
+
+function isUpstreamRateLimitError(err) {
+  return err instanceof ApiError && (err.status === 429 || err.code === 'UPSTREAM_RATE_LIMITED');
+}
+
+/**
+ * Execute an LLM operation with bounded retries (max 2 retries: ~1.5s then ~3.5s)
+ * on transient `429 UPSTREAM_RATE_LIMITED` errors while strictly respecting the
+ * remaining `timeoutMs` budget.
+ *
+ * @template T
+ * @param {(attemptTimeoutMs: number, attempt: number) => Promise<T>} operation
+ * @param {{
+ *   timeoutMs: number,
+ *   maxRetries?: number,
+ *   sleepFn?: (ms: number) => Promise<void>,
+ *   randomFn?: () => number,
+ *   nowFn?: () => number,
+ * }} opts
+ * @returns {Promise<T>}
+ */
+export async function withLlmRateLimitRetry(
+  operation,
+  {
+    timeoutMs,
+    maxRetries = 2,
+    sleepFn = defaultSleep,
+    randomFn = Math.random,
+    nowFn = Date.now,
+  },
+) {
+  const deadline = nowFn() + timeoutMs;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const remainingMs = deadline - nowFn();
+    if (remainingMs <= 0) {
+      throw new ApiError(504, 'REQUEST_TIMEOUT', `LLM request exceeded timeout budget (${timeoutMs} ms).`, {
+        retryable: true,
+      });
+    }
+
+    try {
+      return await operation(remainingMs, attempt);
+    } catch (err) {
+      if (!isUpstreamRateLimitError(err) || attempt >= maxRetries) {
+        throw err;
+      }
+      const delayMs = computeRateLimitDelayMs(attempt, randomFn);
+      const remainingAfterSleep = deadline - nowFn() - delayMs;
+      if (remainingAfterSleep < MIN_LLM_ATTEMPT_BUDGET_MS) {
+        throw err;
+      }
+      await sleepFn(delayMs);
+    }
+  }
+
+  throw new ApiError(429, 'UPSTREAM_RATE_LIMITED', 'Upstream LLM rate-limited the request.', { retryable: true });
+}
+
+async function callSingleLlmAttempt({ llmConfig, systemPrompt, userPrompt, timeoutMs, maxOutputTokens = 8192 }) {
   const provider = llmConfig.provider;
   const apiKey = llmConfig.api_key || '';
   const modelName = llmConfig.model;
@@ -1169,7 +1302,7 @@ async function callLlmText({ llmConfig, systemPrompt, userPrompt, timeoutMs, max
     } catch (err) {
       if (err instanceof ApiError) throw err;
       const msg = redactSecrets(err?.message || 'Gemini request failed', [apiKey]);
-      if (/429|quota|rate/i.test(msg)) {
+      if (err?.status === 429 || /429|quota|rate|resource_exhausted/i.test(msg)) {
         throw new ApiError(429, 'UPSTREAM_RATE_LIMITED', `Gemini rate limit: ${msg}`, { retryable: true });
       }
       throw new ApiError(502, 'UPSTREAM_LLM_ERROR', `Gemini error: ${msg}`, { retryable: true });
@@ -1236,6 +1369,20 @@ async function callLlmText({ llmConfig, systemPrompt, userPrompt, timeoutMs, max
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function callLlmText({ llmConfig, systemPrompt, userPrompt, timeoutMs, maxOutputTokens = 8192 }) {
+  return withLlmRateLimitRetry(
+    (attemptTimeoutMs) =>
+      callSingleLlmAttempt({
+        llmConfig,
+        systemPrompt,
+        userPrompt,
+        timeoutMs: attemptTimeoutMs,
+        maxOutputTokens,
+      }),
+    { timeoutMs, maxRetries: 2 },
+  );
 }
 
 function resolveEffectiveLlmConfig(requestLlmConfig) {
@@ -1465,71 +1612,86 @@ export async function runJobEvaluation(payload, { requestId }) {
         );
         const systemPrompt = promptSections.join('\n\n');
 
-        const { text: rawEvalText, usage } = await callLlmText({
-          llmConfig: effectiveLlm,
-          systemPrompt,
-          userPrompt: `JOB DESCRIPTION TO EVALUATE:\n\n${cleanJd}`,
-          timeoutMs,
-          maxOutputTokens: 2048,
-        });
+        try {
+          const { text: rawEvalText, usage } = await callLlmText({
+            llmConfig: effectiveLlm,
+            systemPrompt,
+            userPrompt: `JOB DESCRIPTION TO EVALUATE:\n\n${cleanJd}`,
+            timeoutMs,
+            maxOutputTokens: 2048,
+          });
 
-        const normalizedText = normalizeEvaluationText(rawEvalText, cleanJd);
-        const parsedSummary = parseScoreSummary(normalizedText) || {};
-        const parsedScoreMatch = String(parsedSummary.score || '').match(/([0-9]+(?:\.[0-9]+)?)/);
-        const parsedScore = parsedScoreMatch ? Number(parsedScoreMatch[1]) : prescoreResult.score;
-        const score = Number.isFinite(parsedScore) ? Math.round(Math.min(5, Math.max(0, parsedScore)) * 10) / 10 : 3.5;
+          const normalizedText = normalizeEvaluationText(rawEvalText, cleanJd);
+          const parsedSummary = parseScoreSummary(normalizedText) || {};
+          const parsedScoreMatch = String(parsedSummary.score || '').match(/([0-9]+(?:\.[0-9]+)?)/);
+          const parsedScore = parsedScoreMatch ? Number(parsedScoreMatch[1]) : prescoreResult.score;
+          const score = Number.isFinite(parsedScore) ? Math.round(Math.min(5, Math.max(0, parsedScore)) * 10) / 10 : 3.5;
 
-        const hardStop = reportHasHardStop(normalizedText);
-        const suspicious = postingGuard.tampering_detected
-          || reportIsSuspicious(normalizedText)
-          || /suspicious/i.test(String(parsedSummary.legitimacy || ''));
-        const band = bandForScore(score) || { id: 'maybe', label: 'Maybe', decision: 'Consider' };
-        const finalDecision = recommendationFor(score, { hardStop, suspicious }) || band.decision;
+          const hardStop = reportHasHardStop(normalizedText);
+          const suspicious = postingGuard.tampering_detected
+            || reportIsSuspicious(normalizedText)
+            || /suspicious/i.test(String(parsedSummary.legitimacy || ''));
+          const band = bandForScore(score) || { id: 'maybe', label: 'Maybe', decision: 'Consider' };
+          const finalDecision = recommendationFor(score, { hardStop, suspicious }) || band.decision;
 
-        const company = (parsedSummary.company && parsedSummary.company !== 'Unknown' ? parsedSummary.company : null)
-          || job.company_hint
-          || prescoreResult.company
-          || 'Unknown';
-        const role = (parsedSummary.role && parsedSummary.role !== 'Unknown' ? parsedSummary.role : null)
-          || job.role_hint
-          || prescoreResult.title
-          || 'Target Role';
-        const archetype = parsedSummary.archetype || candidate.profile?.target_roles?.archetypes?.[0]?.name || 'General';
-        const legitimacyTier = suspicious ? 'Suspicious' : (parsedSummary.legitimacy || 'High Confidence');
+          const company = (parsedSummary.company && parsedSummary.company !== 'Unknown' ? parsedSummary.company : null)
+            || job.company_hint
+            || prescoreResult.company
+            || 'Unknown';
+          const role = (parsedSummary.role && parsedSummary.role !== 'Unknown' ? parsedSummary.role : null)
+            || job.role_hint
+            || prescoreResult.title
+            || 'Target Role';
+          const archetype = parsedSummary.archetype || candidate.profile?.target_roles?.archetypes?.[0]?.name || 'General';
+          const legitimacyTier = suspicious ? 'Suspicious' : (parsedSummary.legitimacy || 'High Confidence');
 
-        const blocks = splitMarkdownBlocks(normalizedText);
-        if (score < blockHThreshold) blocks.h_draft_answers = null;
+          const blocks = splitMarkdownBlocks(normalizedText);
+          if (score < blockHThreshold) blocks.h_draft_answers = null;
 
-        const cost = estimateCost(effectiveLlm.model, usage);
-        evalOutcome = {
-          score,
-          scoreBand: band.id,
-          finalDecision,
-          suspicious,
-          hardStop,
-          verdictLead: `${finalDecision} — Scored ${score.toFixed(1)}/5.0 (${band.label}) with ${legitimacyTier} legitimacy.`,
-          machineSummary: buildMachineSummary({
-            company,
-            role,
+          const cost = estimateCost(effectiveLlm.model, usage);
+          evalOutcome = {
             score,
-            legitimacyTier,
-            archetype,
+            scoreBand: band.id,
             finalDecision,
-            hardStops: hardStop ? ['Hard stop flagged in evaluation'] : [],
-            softGaps: coverage.missing.slice(0, 5),
-            topStrengths: coverage.present.slice(0, 5),
             suspicious,
-            locationField: job.location_field,
-          }),
-          blocks,
-          reportMarkdown: normalizedText.replace(/---SCORE_SUMMARY---[\s\S]*?---END_SUMMARY---/, '').trim(),
-          tokenUsage: {
-            ...usage,
-            estimated_cost_usd: Number.isFinite(cost) ? Number(cost.toFixed(6)) : 0,
-            model: effectiveLlm.model,
-            provider: effectiveLlm.provider,
-          },
-        };
+            hardStop,
+            verdictLead: `${finalDecision} — Scored ${score.toFixed(1)}/5.0 (${band.label}) with ${legitimacyTier} legitimacy.`,
+            machineSummary: buildMachineSummary({
+              company,
+              role,
+              score,
+              legitimacyTier,
+              archetype,
+              finalDecision,
+              hardStops: hardStop ? ['Hard stop flagged in evaluation'] : [],
+              softGaps: coverage.missing.slice(0, 5),
+              topStrengths: coverage.present.slice(0, 5),
+              suspicious,
+              locationField: job.location_field,
+            }),
+            blocks,
+            reportMarkdown: normalizedText.replace(/---SCORE_SUMMARY---[\s\S]*?---END_SUMMARY---/, '').trim(),
+            tokenUsage: {
+              ...usage,
+              estimated_cost_usd: Number.isFinite(cost) ? Number(cost.toFixed(6)) : 0,
+              model: effectiveLlm.model,
+              provider: effectiveLlm.provider,
+            },
+          };
+        } catch (err) {
+          if (!isUpstreamRateLimitError(err)) {
+            throw err;
+          }
+          const fallbackOutcome = buildDeterministicEvaluation({
+            job,
+            candidate,
+            cleanJd,
+            prescoreResult,
+            coverage,
+            postingGuard,
+          });
+          evalOutcome = applyRateLimitEvaluationFallback(fallbackOutcome, effectiveLlm.provider);
+        }
       } else {
         evalOutcome = buildDeterministicEvaluation({
           job,
