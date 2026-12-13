@@ -16,10 +16,10 @@
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { loadYaml } from '../../lib/yaml-document.mjs';
+import { loadYaml } from '../../src/shared/utils/yaml-document.mjs';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
-const STATES_PATH = join(DIR, '..', '..', 'templates', 'states.yml');
+const STATES_PATH = join(DIR, '..', '..', 'assets', 'templates', 'states.yml');
 const MAX = 1900; // safety margin under Notion's 2000-char rich_text limit
 
 // ── canonical states (templates/states.yml is the source of truth) ──────────

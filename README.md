@@ -6,10 +6,28 @@ It is an internal-only service called exclusively by the **`hireloop-ai`** FastA
 
 ---
 
+## Codebase Layout
+
+```text
+hireloop-career-engine/
+├── src/
+│   ├── api/                        # HTTP/1.1 server (:8001), auth, & canonical ApiError
+│   ├── features/
+│   │   ├── job-discovery/          # Scan orchestrator, scanner, 160 ATS adapters, liveness, dedup, JD fetch
+│   │   ├── job-evaluation/         # Eval orchestrator, LLM client (429 retry/fallback), prescore, guards
+│   │   └── resume-builder/         # Tailor orchestrator, HTML composer, Honesty Guard verifier, PDF renderer
+│   └── shared/                     # Config, ephemeral tmpdir workspace, browser, security, locks, health/doctor
+├── assets/                         # HTML CV templates, bundled .woff2 fonts, aggregator list, evaluation modes
+├── tests/                          # node:test suites (api, job-discovery, job-evaluation, resume-builder)
+└── docs/                           # Internal API contract & architecture/debug guide
+```
+
+---
+
 ## Documentation
 
 - **[Internal API Contract (`:8001`)](./docs/INTERNAL_API_CONTRACT.md)** — Auth headers, 4 internal endpoints, timeout budgets, `422 FACT_CHECK_BLOCKED` Honesty Guard codes, and error envelopes.
-- **[Architecture & Optimization Guide](./docs/ARCHITECTURE_AND_OPTIMIZATION.md)** — Microservice module map, ephemeral `os.tmpdir()` workspace lifecycle, security invariants, local setup, and Shubh's optimization roadmap (`9` → `30+` tests).
+- **[Architecture & Optimization Guide](./docs/ARCHITECTURE_AND_OPTIMIZATION.md)** — Feature-modular directory tree, **"Where to look when X breaks"** debug table, ephemeral `os.tmpdir()` workspace lifecycle, security invariants, and Shubh's optimization roadmap.
 - **[Contributing & Git Workflow](https://github.com/unpaid-npc/hireloop-ai/blob/dev/docs/CONTRIBUTING_AND_WORKFLOW.md)** — Canonical branching, PR, and release workflow across HireLoop repositories.
 
 ---
@@ -38,7 +56,10 @@ npm run start:api
 ### Verification & Test Commands
 
 ```bash
-# Run internal API contract tests
+# Run full test suite (API contract + job-discovery + job-evaluation + resume-builder)
+npm test
+
+# Run internal API HTTP contract tests only
 npm run test:api
 
 # Check syntax across all .mjs modules

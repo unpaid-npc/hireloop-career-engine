@@ -17,10 +17,10 @@ This microservice repository was seeded from the open-source **`career-ops`** pr
 
 ### Seeded Components Retained & Adapted
 
-- **Multi-ATS Portal Discovery & Liveness:** `scan.mjs`, `providers/` (ATS/job-board adapters, SSRF/IP egress guards, workplace/country normalization, trust validation), `check-liveness.mjs`, `liveness-api.mjs`, `liveness-browser.mjs`, `liveness-core.mjs`, `verify-portals.mjs`, `validate-portals.mjs`, `seeds/`, and `employers/`.
-- **Deduplication & Ghost-Job Repost Detection:** `detect-reposts.mjs`, `fingerprint-core.mjs`, `listing-fingerprint.mjs`, and `url-key.mjs`.
-- **Untrusted Posting Sanitization & A–H Evaluation:** `posting-guard.mjs`, `modes/` (evaluation rubrics and regional market context), `gemini-eval.mjs`, `openai-eval.mjs`, `ollama-eval.mjs`, `keyword-match.mjs`, and `lib/score-action.mjs`.
-- **Deterministic ATS CV Rendering & Anti-Fabrication Verification:** `build-cv-html.mjs`, `verify-cv-facts.mjs`, `verify-cv-structure.mjs`, `cv-experience-order.mjs`, `cv-voice.mjs`, `generate-pdf.mjs`, `templates/`, `doctor.mjs`, `path-resolver.mjs`, `lib/`, and `utils/`.
+- **Multi-ATS Portal Discovery & Liveness:** `src/features/job-discovery/scanner/` (`scan.mjs`, `verify-portals.mjs`, `validate-portals.mjs`, `company-normalizer.mjs`), `src/features/job-discovery/providers/` (`shared/` SSRF/IP egress guards, workplace/country normalization, trust validation, and `adapters/` ATS/job-board connectors), and `src/features/job-discovery/liveness/` (`liveness-api.mjs`, `liveness-browser.mjs`, `liveness-core.mjs`).
+- **Deduplication & Ghost-Job Repost Detection:** `src/features/job-discovery/deduplication/` (`detect-reposts.mjs`, `fingerprint-core.mjs`, `listing-fingerprint.mjs`, and `url-key.mjs`).
+- **Untrusted Posting Sanitization & A–H Evaluation:** `src/features/job-evaluation/` (`guards/posting-guard.mjs`, `scoring/prescore.mjs`, `scoring/score-action.mjs`, `extraction/keyword-match.mjs`) and `assets/modes/` (`_shared.md`, `oferta.md`).
+- **Deterministic ATS CV Rendering & Anti-Fabrication Verification:** `src/features/resume-builder/` (`composer/build-cv-html.mjs`, `verifier/verify-cv-facts.mjs`, `verifier/verify-cv-structure.mjs`, `verifier/cv-experience-order.mjs`, `verifier/cv-voice.mjs`, `renderer/generate-pdf.mjs`), `assets/templates/`, and `src/shared/` (`monitoring/doctor.mjs`, `path-resolver.mjs`, `security/`, `browser/`, `tracker/`, `locks/`, `utils/`).
 
 ### MIT License Text (`career-ops`)
 
@@ -50,16 +50,16 @@ SOFTWARE.
 
 ---
 
-## 2. Bundled Web Fonts (`fonts/` — SIL Open Font License 1.1)
+## 2. Bundled Web Fonts (`assets/fonts/` — SIL Open Font License 1.1)
 
-Local `.woff2` subsets are bundled in `fonts/` and base64-inlined during PDF rendering so headless Chromium requires zero external network access:
+Local `.woff2` subsets are bundled in `assets/fonts/` and base64-inlined during PDF rendering so headless Chromium requires zero external network access:
 
-- **DM Sans 4.004 (Variable)** — `fonts/dm-sans-latin.woff2`, `fonts/dm-sans-latin-ext.woff2`
+- **DM Sans 4.004 (Variable)** — `assets/fonts/dm-sans-latin.woff2`, `assets/fonts/dm-sans-latin-ext.woff2`
   - Upstream: `https://github.com/googlefonts/dm-fonts`
-  - License: SIL Open Font License 1.1 — see [`fonts/dm-sans-OFL.txt`](./fonts/dm-sans-OFL.txt)
-- **Space Grotesk 2.000 (Variable)** — `fonts/space-grotesk-latin.woff2`, `fonts/space-grotesk-latin-ext.woff2`
+  - License: SIL Open Font License 1.1 — see [`assets/fonts/dm-sans-OFL.txt`](./assets/fonts/dm-sans-OFL.txt)
+- **Space Grotesk 2.000 (Variable)** — `assets/fonts/space-grotesk-latin.woff2`, `assets/fonts/space-grotesk-latin-ext.woff2`
   - Upstream: `https://github.com/floriankarsten/space-grotesk`
-  - License: SIL Open Font License 1.1 — see [`fonts/space-grotesk-OFL.txt`](./fonts/space-grotesk-OFL.txt)
+  - License: SIL Open Font License 1.1 — see [`assets/fonts/space-grotesk-OFL.txt`](./assets/fonts/space-grotesk-OFL.txt)
 
 ---
 

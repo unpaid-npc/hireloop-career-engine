@@ -36,12 +36,12 @@ modes/_custom.md
 modes/_brief.md
 .career-ops-web
 plugins.local
-# Per-application CVs and cover letters saved under templates/. The shipped
+# Per-application CVs and cover letters saved under assets/templates/. The shipped
 # cv-template* and cover-letter-template* files stay in the context.
-templates/cv-*.html
-!templates/cv-template*.html
-templates/cover-*.html
-!templates/cover-letter-template*.html
+assets/templates/cv-*.html
+!assets/templates/cv-template*.html
+assets/templates/cover-*.html
+!assets/templates/cover-letter-template*.html
 
 # Build output
 web/.next

@@ -28,8 +28,8 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'f
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { resolveAndValidate } from './_net.mjs';
-import { normalizeUrl, aggregatorPostingId } from '../url-key.mjs';
-import { getCareerOpsRoot } from '../path-resolver.mjs';
+import { normalizeUrl, aggregatorPostingId } from '../src/features/job-discovery/deduplication/url-key.mjs';
+import { getCareerOpsRoot } from '../src/shared/path-resolver.mjs';
 import { readLock, readLockForUpdate, writeLockEntry, diffPlugin, describeDrift, hashPluginTree, consentSurface } from './_lock.mjs';
 import { loadRegistry } from './_registry.mjs';
 
@@ -169,7 +169,7 @@ export async function loadPluginConfig(root) {
   const file = pluginsConfigPath(root);
   if (!existsSync(file)) return {};
   try {
-    const { loadYaml } = await import('../lib/yaml-document.mjs');
+    const { loadYaml } = await import('../src/shared/utils/yaml-document.mjs');
     const parsed = loadYaml(readFileSync(file, 'utf8'));
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch (err) {

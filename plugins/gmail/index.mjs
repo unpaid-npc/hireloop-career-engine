@@ -20,7 +20,7 @@
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { dirname, join, resolve } from 'path';
-import { postingKey } from '../../url-key.mjs';
+import { postingKey } from '../../src/features/job-discovery/deduplication/url-key.mjs';
 import {
   extractUrls, isCleanUrl, isAuthenticEmail, parseRoleAtCompany,
   getMessageBody, companyFromUrl,

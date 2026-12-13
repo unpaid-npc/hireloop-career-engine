@@ -28,7 +28,7 @@ import { createWriteStream, existsSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import path from 'node:path';
-import { isMainModule } from '../../lib/is-main-module.mjs';
+import { isMainModule } from '../../src/shared/utils/is-main-module.mjs';
 import { fetchWithTimeout, readBoundedText } from './lib/api.mjs';
 import { indexPath, metaPath } from './lib/index.mjs';
 

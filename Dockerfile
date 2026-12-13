@@ -44,9 +44,13 @@ COPY package.json package-lock.json* ./
 RUN npm install --no-audit --no-fund \
  && npm install --no-audit --no-fund --save-exact playwright@1.65.1
 
-# The rest of the project is bind-mounted at runtime via docker compose,
-# so we don't COPY sources here — keeps the image generic and lets local
-# edits show up instantly inside the container.
+# Copy microservice source, static runtime assets, and plugin layer.
+# (docker-compose.yml bind-mounts .:/app and overrides command for local dev.)
+COPY src/ ./src/
+COPY assets/ ./assets/
+COPY plugins/ ./plugins/
+
+EXPOSE 8001
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["bash"]
+CMD ["node", "src/api/server.mjs"]

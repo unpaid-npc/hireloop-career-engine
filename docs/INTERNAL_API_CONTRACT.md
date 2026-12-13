@@ -29,7 +29,7 @@ Security invariants:
 | `GET /internal/health` | Exempt | Liveness, Node floor, dependency, provider, asset, tmpdir, and Playwright Chromium probe (`?probe=fast\|deep`). | `5 s` (`fast`) / `15 s` (`deep`) | `15 s` |
 | `POST /internal/jobs/scan` | `X-Internal-Api-Key` | Multi-ATS board & company discovery, filtering, deduplication against `prior_scan_history`, optional liveness check, and 90-day ghost-job repost clustering. | `60 s` (`180 s` with `verify_liveness: true`) | `240 s` |
 | `POST /internal/jobs/evaluate` | `X-Internal-Api-Key` | Liveness check, `posting-guard` prompt-injection defense, pre-evaluation gates (blacklist/dealbreakers/agency), and structured 1–5 (A–H) fit evaluation. | `90 s` | `180 s` |
-| `POST /internal/resumes/tailor` | `X-Internal-Api-Key` | Schema-validated ATS HTML generation, **mandatory** Honesty Guard fact verification (`verify-cv-facts.mjs`), chronology/locked-section checks, and Playwright Chromium PDF rendering. | `30 s` (`render_payload`) / `120 s` (`tailor_and_render`) | `180 s` |
+| `POST /internal/resumes/tailor` | `X-Internal-Api-Key` | Schema-validated ATS HTML generation, **mandatory** Honesty Guard fact verification (`src/features/resume-builder/verifier/verify-cv-facts.mjs`), chronology/locked-section checks, and Playwright Chromium PDF rendering. | `30 s` (`render_payload`) / `120 s` (`tailor_and_render`) | `180 s` |
 
 ---
 
@@ -134,7 +134,7 @@ Query parameter: `probe=fast` (default) or `probe=deep` (launches and closes a f
   - `render_options`: `template` (`default | ats | compact | executive | jake | leadership | modern | zh-minimal`), `format` (`letter | a4 | auto`), `max_pages` (`1..5`, default `2`), `strict_pages` (default `true`), `strict_fact_check` (default `false`), `include_html`, `timeout_ms`.
 - **Non-Negotiable Safety Contract:**
   - `skip_fact_check` is **permanently prohibited** and rejected with `400 VALIDATION_ERROR`.
-  - `verify-cv-facts.mjs` always runs **before** Playwright Chromium PDF rendering. If verification fails, zero PDF bytes are produced.
+  - `src/features/resume-builder/verifier/verify-cv-facts.mjs` always runs **before** Playwright Chromium PDF rendering. If verification fails, zero PDF bytes are produced.
   - In `"tailor_and_render"` mode, transient upstream `429` errors use the same bounded 2-retry jittered backoff (`~1.5 s`, `~3.5 s`), and return an explicit `429 UPSTREAM_RATE_LIMITED` (`retryable: true`) if synthesis remains rate-limited.
 - **Key Response Fields (`200 OK`):**
   - `request_id`, `pdf_base64`, `pdf_sha256`, `pdf_size_bytes`, `page_count`, `format_used`, `template_used`, `tailored_payload`, `tailored_html`, `fact_check`, `structure_check`, `ats_normalization`, `portal_field_warnings`, `token_usage`, `duration_ms`.
@@ -168,12 +168,12 @@ All `4xx` and `5xx` error responses (note: `GET /internal/health` returns the he
 
 | Error Code | Trigger |
 |---|---|
-| `FACT_CHECK_BLOCKED` | `verify-cv-facts.mjs` detected invented numbers/metrics, altered employment dates, altered graduation years, fabricated employers/tools, scope-verb inflation, delegated authorship, or forbidden phrases (or `warn` when `strict_fact_check: true`). Zero PDF is generated. |
+| `FACT_CHECK_BLOCKED` | `src/features/resume-builder/verifier/verify-cv-facts.mjs` detected invented numbers/metrics, altered employment dates, altered graduation years, fabricated employers/tools, scope-verb inflation, delegated authorship, or forbidden phrases (or `warn` when `strict_fact_check: true`). Zero PDF is generated. |
 | `LOCKED_SECTION_MODIFIED` | A section listed in `profile.cv.locked_sections` was altered during tailoring. |
 | `EXPERIENCE_ORDER_VIOLATION` | Work experience chronology was reordered when `allow_nonchronological` is `false`. |
 | `SECTION_ORDER_VIOLATION` | CV section order violated the configured template/profile order when `allow_reorder` is `false`. |
 | `VOICE_CHECK_BLOCKED` | Tailored CV triggered blocked voice/AI-tell checks. |
-| `INVALID_CV_PAYLOAD` | `tailored_payload` failed `lib/cv-payload-schema.mjs` schema validation or `build-cv-html.mjs` failed. |
+| `INVALID_CV_PAYLOAD` | `tailored_payload` failed `src/features/resume-builder/composer/cv-payload-schema.mjs` schema validation or `src/features/resume-builder/composer/build-cv-html.mjs` failed. |
 | `PAGE_BUDGET_EXCEEDED` | Rendered PDF exceeded `render_options.max_pages` while `strict_pages: true`. |
 
 ### Standard Transport & Runtime Error Codes

@@ -17,7 +17,7 @@
 
 import { isIP } from 'node:net';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { isBlockedAddress } from '../providers/_ip-guard.mjs';
+import { isBlockedAddress } from '../src/features/job-discovery/providers/shared/_ip-guard.mjs';
 
 /**
  * Is an IP address in a range a plugin must never reach (SSRF targets)?
