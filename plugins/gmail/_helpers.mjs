@@ -3,7 +3,7 @@
 // contributed by @SparshGarg999 in #1203 (with thanks). Files prefixed with _
 // are never discovered as plugins.
 
-import { fragmentPostingId } from '../../url-key.mjs';
+import { fragmentPostingId } from '../../src/features/job-discovery/deduplication/url-key.mjs';
 
 /**
  * Extract all http/https URLs from a string (plain text or HTML). Normalizes

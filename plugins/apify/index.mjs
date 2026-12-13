@@ -30,7 +30,7 @@ import { createHash } from 'crypto';
 import { join } from 'path';
 import * as yaml from 'js-yaml';
 import { hasToken, runActor } from './_apify.mjs';
-import { localToday } from '../../lib/local-today.mjs';
+import { localToday } from '../../src/shared/utils/local-today.mjs';
 
 const JDS_DIR = 'jds';
 const MIN_JD_BODY_CHARS = 50;
