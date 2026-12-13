@@ -44,11 +44,10 @@ COPY package.json package-lock.json* ./
 RUN npm install --no-audit --no-fund \
  && npm install --no-audit --no-fund --save-exact playwright@1.65.1
 
-# Copy microservice source, static runtime assets, and plugin layer.
+# Copy microservice source and static runtime assets.
 # (docker-compose.yml bind-mounts .:/app and overrides command for local dev.)
 COPY src/ ./src/
 COPY assets/ ./assets/
-COPY plugins/ ./plugins/
 
 EXPOSE 8001
 

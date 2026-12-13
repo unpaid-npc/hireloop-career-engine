@@ -18,9 +18,7 @@
     "posting-guard": "node src/features/job-evaluation/guards/posting-guard.mjs",
     "keyword-match": "node src/features/job-evaluation/extraction/keyword-match.mjs",
     "reposts": "node src/features/job-discovery/deduplication/detect-reposts.mjs",
-    "jd-archive": "node src/features/job-discovery/jd-fetch/check-jd-archive.mjs",
     "extract": "node src/features/job-discovery/jd-fetch/browser-extract.mjs",
-    "fix-report-links": "node src/shared/tracker/fix-report-links.mjs",
     "pdf": "node src/features/resume-builder/renderer/generate-pdf.mjs",
     "cv:verify-facts": "node src/features/resume-builder/verifier/verify-cv-facts.mjs",
     "postinstall": "node -e \"process.exit(['','0','false'].includes((process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD||'').toLowerCase())?1:0)\" || npx playwright install chromium || npx playwright install chromium || node -e \"console.warn('\\ncareer-ops: could not install Playwright Chromium. Everything else is installed; PDF generation and browser checks need it. Run: npx playwright install chromium')\""
